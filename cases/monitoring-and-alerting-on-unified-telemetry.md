@@ -12,12 +12,12 @@ topics:
 
 # Monitoring and alerting on unified telemetry
 
-> **Handoff (2026-11-23)**
+> **Handoff (2026-11-28)**
 >
 > - **Running on QA:** one scheduled monitoring job (batch metrics, hourly metrics, end-to-end freshness, then a scoring notebook); a separate alerting notebook with generic and job- or source-type-specific rules.
-> - **First production release, 25 November:** monitoring collects history; the alerting job is deployed but does not run, and no rules are active. Includes one low-criticality Kafka Bronze job and its Silver consumer as the end-to-end demo. Full Kafka pipelines proposed for 1 December; weekly releases.
+> - **Production since 25 November:** monitoring collects history; the alerting job is deployed but does not run, and no rules are active. One low-criticality Kafka Bronze job and its Silver consumer as the end-to-end demo; no issues so far. **8 December:** all migrated Kafka modules with their Silver and Gold downstream jobs. I am the release owner.
 > - **Not verified:** false-alarm rate of baseline rules (H17); baseline validity (pooled vs per-slot, history length); alerting behaviour with no matching observations, disabled specific rules and corrected earlier hours.
-> - **Next:** accumulate production history; demonstrate the monitoring to the business side and ask for a freshness threshold for critical Kafka flows; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling; QA rollback test.
+> - **Next:** align the first rules with the client before 8 December; QA rollback test; reconcile one hour and one end-to-end row against raw; accumulate production history; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling.
 
 Split on 2026-11-23 from `cases/unified-data-observability-and-lineage.md`, which keeps the telemetry model, identity, ledger, lineage and the mechanism of end-to-end freshness (what the two values mean). This case covers how those tables are used to monitor and alert, and how that is rolled out. Text below was moved verbatim; dates are when it was written. References to H1–H16, H18, R-items and the Freshness, Evidence and Design sections point to that case.
 
@@ -158,6 +158,17 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
   - "Produced properly" and "calculates correctly" are not yet checked against an independent reference; one reconciliation (batch or hourly metrics against raw for one job and hour; one end-to-end row against the batch timestamps by hand) would make them evidence.
   - The daily Silver job is a concrete case for two open points: end-to-end age for a scheduled consumer is dominated by its schedule, so a freshness expectation has to state the consumer's cadence; and a generic activity window cannot fit both always-on Bronze and daily Silver.
   - One day on the new runtime; the rollback-state question (checkpoints, Delta protocol) remains untested.
+
+
+### 2026-11-28: full Kafka release planned, rule alignment, release ownership
+
+- **Planned:** all migrated Kafka modules released on **8 December**, together with their Silver and Gold downstream processes. Supersedes the 1 December proposal (2026-11-23).
+- **In progress:** talks with the client to align on which rules to introduce.
+- **Role:** I am the release owner, coordinating team members on migration and release content.
+- **Agent note (not verified):**
+  - Many chains change runtime and start reporting on the same day. Rollback is per job, but rolling back one hop mid-chain breaks stamping for the hops after it, and the rollback-state question (checkpoints, Delta protocol) is still untested; the QA rollback test matters more now.
+  - By 8 December there are about two weeks of history; the 28-day baseline will still flag most scores as insufficient, so the first rules will be threshold-based (activity, freshness, volume bounds stated by the client).
+  - For the client discussion: ask how often each critical Gold output must be updated (consumer cadence, as the daily Silver demo showed), which past incidents a rule should have caught (H19), and agree that engineering writes the rule rows.
 
 ---
 
