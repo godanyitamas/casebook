@@ -24,7 +24,7 @@ topics:
 > - **Not verified:** identity after checkpoint reset and for concurrent queries (H1; stability across restarts observed, 2026-12-05), duplicate-free replay beyond the key check (H3), data-write replay (H2), commit-split completeness (H12), lineage and end-to-end completeness (H7, H18), cross-day stability, performance.
 > - **Monitoring, alerting and rollout:** moved to `cases/monitoring-and-alerting-on-unified-telemetry.md` (2026-11-23).
 > - **Release:** first production release on 25 November, bundled with the 18 LTS runtime migration. Legacy `processed_files` rows are planned for a one-time import as ledger evidence.
-> - **Next:** ~~define and name the two end-to-end values~~ (implemented, see 2026-11-18); legacy import (`Datasource` → `job_id` mapping, cutoff, filtering in the streaming jobs); investigate the slow population; H1 and replay tests in production.
+> - **Next:** ~~define and name the two end-to-end values~~ (implemented, see 2026-11-18); legacy import (`Datasource` → `job_id` mapping, cutoff, filtering in the streaming jobs; not done yet, planned, 2026-12-05); investigate the slow population; H1 and replay tests in production.
 
 ## Problem
 
@@ -266,7 +266,7 @@ Stable decisions and their reasoning: `decisions/batch-telemetry-model.md` and `
 
 - **Monitoring job:** the batch, hourly and end-to-end tasks run in parallel over `process_telemetry`; a scoring task runs after all three and writes `process_scores_and_trends`. Scores, the rules table and the alerting job: `cases/monitoring-and-alerting-on-unified-telemetry.md`.
 - **Not present:** views of any kind (no batch or hourly facts views, no daily rollups); `process_batch_dependencies`, dropped as redundant because the ancestry walk reads raw directly.
-- **Not yet recorded:** whether the hourly merge matches on all three key columns; why batch metrics carry no `source_id`; whether `process_end_to_end_freshness` merges or appends (grain: target batch, origin batch, origin source; see 2026-11-18); the key of imported legacy rows (`file_path` + `job_id` + marker, expected).
+- **Not yet recorded:** whether the hourly merge matches on all three key columns; why batch metrics carry no `source_id`; the merge key of `process_end_to_end_freshness` (it merges; grain: target batch, origin batch, origin source; see 2026-11-18); the key of imported legacy rows (`file_path` + `job_id` + marker, expected).
 
 ### Principles
 
