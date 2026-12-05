@@ -222,6 +222,7 @@ Not yet.
 - *(Answered 2026-11-17: statistics persisted to Delta; a separate alerting job collects all breaches and fails once with a summary.)* How is a breach signalled? *(Planned 2026-11-17: a staleness check on the latest statistics evaluation in the alerting job.)* What tells us the statistics are still being evaluated? Open: the allowed age.
 - What firing rate in shadow alerts is good enough to activate a rule?
 - Which known examples (past incidents, induced failures on QA) should each rule be checked against before activation (H19)?
+- *(Parked 2026-12-05.)* Are the current modified z-score and EWMA reliable enough to track changes in processing duration and input volume? Pooled vs per-slot centre and scale; CUSUM as an alternative to EWMA.
 
 **Release and stakeholders (2026-11-18)**
 
