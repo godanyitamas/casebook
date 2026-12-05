@@ -264,7 +264,7 @@ Stable decisions and their reasoning: `decisions/batch-telemetry-model.md` and `
 | `process_end_to_end_freshness` | monitoring job, end-to-end task | (target batch, origin batch) | alerting job |
 | legacy `processed_files` | jobs during dual reporting | file | legacy consumers until migrated |
 
-- **Monitoring job:** the batch, hourly and end-to-end tasks run in parallel over `process_telemetry`; a scoring task runs after all three and writes `process_monitoring_scores_and_trends`. Scores, the rules table and the alerting job: `cases/monitoring-and-alerting-on-unified-telemetry.md`.
+- **Monitoring job:** the batch, hourly and end-to-end tasks run in parallel over `process_telemetry`; a scoring task runs after all three and writes `process_scores_and_trends`. Scores, the rules table and the alerting job: `cases/monitoring-and-alerting-on-unified-telemetry.md`.
 - **Not present:** views of any kind (no batch or hourly facts views, no daily rollups); `process_batch_dependencies`, dropped as redundant because the ancestry walk reads raw directly.
 - **Not yet recorded:** whether the hourly merge matches on all three key columns; why batch metrics carry no `source_id`; whether `process_end_to_end_freshness` merges or appends (grain: target batch, origin batch, origin source; see 2026-11-18); the key of imported legacy rows (`file_path` + `job_id` + marker, expected).
 
