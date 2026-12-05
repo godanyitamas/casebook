@@ -240,7 +240,7 @@ Against the 2–5 min expectation, traceability events had a **median completion
 ### Production (2026-11-25, first release)
 
 - **Observed (my report):** a handful of migrated jobs wrote to `process_telemetry` in production on 18 LTS; the monitoring job built the batch and hourly metrics and end-to-end freshness from it. A Kafka Bronze → Silver pair produced end-to-end rows. Not yet reconciled against raw; H2 and H12 not yet exercised. Details: `cases/monitoring-and-alerting-on-unified-telemetry.md`.
-- **Observed (my report, 2026-12-05):** in production, jobs restarted across multiple job runs kept the same `query_id`. On QA, many restarts and mid-batch failures were tested, and `query_id` stayed stable. A duplicate check on (`query_id`, `batch_id`, `source_id`) in production found no duplicates (whether the key object was included: to confirm). Not covered: checkpoint reset, concurrent queries in one session.
+- **Observed (my report, 2026-12-05):** in production, jobs restarted across multiple job runs kept the same `query_id`. On QA, many restarts and mid-batch failures were tested, and `query_id` stayed stable. A duplicate check on (`query_id`, `batch_id`, `source_id`) plus the key object (file path or message partition) in production found no duplicates. Not covered: checkpoint reset, concurrent queries in one session.
 
 ### Local implementation evidence and its boundary
 
