@@ -315,7 +315,7 @@ Logical key: (`query_id`, `batch_id`, `source_id`) + key object (+ plant scope).
 - One age population per batch assumes all its sources share one timestamp meaning (observed, not checked).
 - `process_metrics_per_hour`: one row per (`job_id`, `source_id`, `process_hour`), built from raw, persisted; `process_hour` = UTC hour containing `batch_end_ts`; clustered on (`job_name`, `process_hour`); maintained by the same streaming job, which re-reads every affected hour from raw and merges, replacing matched rows (no lookback). Details in `decisions/batch-telemetry-model.md`.
 - *(Dropped 2026-11-23: redundant, the ancestry walk reads raw directly.)* `process_batch_dependencies`: (`upstream_query_id`, `upstream_batch_id`, downstream query/batch, consumed Delta table, `consumed_row_count`), summed over plant subdivisions. Keep known references even without producer facts; left-join facts on both sides; do not clamp negative hand-off times.
-- **Formation is not established:** a reader's file admission limits can split one telemetry commit, producing partial facts. Run the commit-split experiment before choosing reconciliation.
+- **Formation converges by design, unverified:** a reader's file admission limits can split one telemetry commit. The aggregation jobs re-read every affected batch and hour from raw and replace matched rows, so split commits should converge (2026-10-29); not yet observed on QA or production.
 - Optional platform enrichment ([jobs system tables](https://docs.databricks.com/aws/en/admin/system-tables/jobs), [billable usage](https://docs.databricks.com/aws/en/admin/system-tables/billing)): filter to the workspace, collapse run slices and SCD2 versions before joining, keep one row per batch. Run usage is not per-batch cost without an allocation rule.
 
 ### Freshness
@@ -378,7 +378,7 @@ Id mix-up check (overlapping windows/keys across streams); per-partition offset 
 | Per-module reporting value object | Trait gives the same compile-time guarantee with less code | Fallback for configs outside Core |
 | Message one row per message | Duplicates Bronze | Rejected |
 | Partitioning by job × date (+ layer) | Tiny skewed partitions | Rejected |
-| Several physical gold tables | No measured need; views suffice | Two persisted (`process_metrics_per_batch`, `process_metrics_per_hour`) for expected monitoring read cost, not measured; others stay views |
+| Several physical gold tables | No measured need; views suffice | Two persisted (`process_metrics_per_batch`, `process_metrics_per_hour`) for expected monitoring read cost, not measured; no other derived objects exist yet (2026-11-23) |
 | Source/plant-grain facts, `input_scopes` or `upstream_units` arrays | Membership cannot attribute batch metrics | Rejected |
 | Lean facts with all means in presentation views | Repeats work in every monitor | Superseded |
 | Product-named `KAFKA` type | Broker belongs in `message_system` | Superseded by `MESSAGE` |
@@ -406,7 +406,7 @@ Id mix-up check (overlapping windows/keys across streams); per-partition offset 
 | H9 | New file rows match legacy `processed_files` during dual reporting | 7 | Open |
 | H10 | Clustering + predictive optimization keep file counts and lookup cost acceptable | 3, 6 | Open |
 | H11 | Counts/sums give correct message means and coverage with null/future/`-1` timestamps and null/empty values | 3 | Local tests partial; `-1` filter deliberately deferred (facts-build fallback proposed) |
-| H12 | Facts stay complete when readers split one telemetry commit | 6 | Open |
+| H12 | Facts stay complete when readers split one telemetry commit | 6 | Converges by design (re-read and replace, 2026-10-29); unverified |
 | H13 | Decimal/null values and upstream batch ids round-trip through storage | 3, 7 | Local cast; deployed open |
 | H14 | Envelope invariants, uniqueness and population checks give one correct facts row per batch | 3, 6 | Open |
 | H15 | Version-1 histograms answer monitoring queries with acceptable error and overhead across days | 3 | One day measured; stability, performance open; tolerance follows from the business side's thresholds |
