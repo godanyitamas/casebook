@@ -49,12 +49,12 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
 
 | Object | Written by | One row per | Read by |
 |---|---|---|---|
-| `process_scores_and_trends` | monitoring job, scoring task (after the batch, hourly and end-to-end tasks) | job × metric at BATCH or HOUR grain, depending on the metric | alerting job |
+| `process_monitoring_scores_and_trends` | monitoring job, scoring task (after the batch, hourly and end-to-end tasks) | job × metric at BATCH or HOUR grain, depending on the metric | alerting job |
 | `process_alert_rules` | by hand: engineering defaults, business overrides | rule | alerting job |
 
-- **`process_scores_and_trends`:** the z-score and EWMA results, with sample count, unit, time span, and flags saying whether a value is good enough to use.
+- **`process_monitoring_scores_and_trends`:** the z-score and EWMA results, with sample count, unit, time span, and flags saying whether a value is good enough to use.
 - **`process_alert_rules` (early version, schema recited from memory):** `rule_id`, grain (`hour`, `batch`, `lineage`), metric, threshold, unit, comments, time added.
-- **Alerting job:** separate from the monitoring job; deployed, not running yet. Reads the metrics tables, `process_end_to_end_freshness` and `process_scores_and_trends`, plus `process_telemetry` directly (`max()` of the last committed row per job, as an activity check), and compares them with `process_alert_rules`.
+- **Alerting job:** separate from the monitoring job; deployed, not running yet. Reads the metrics tables, `process_end_to_end_freshness` and `process_monitoring_scores_and_trends`, plus `process_telemetry` directly (`max()` of the last committed row per job, as an activity check), and compares them with `process_alert_rules`.
 - **Agent challenge (not verified):**
   - The recited rules schema has no scope (job, source type) or enabled column, yet the alerting notebook selects the most specific rule and a disabled specific rule suppresses a generic one (2026-11-20). Either the columns exist and were not recited, or matching works differently; check the real schema. A comparison direction (above or below the threshold) is also not listed. The recited grains (`hour`, `batch`, `lineage`) have no place for the activity rule, which reads raw directly; if all rules live in the table, it needs one (agent note, 2026-11-24).
   - The activity check over raw: without a date filter, `max()` per job scans history; with one, a job that has been silent longer than the window disappears instead of alerting. Starting from an expected job list avoids both.
@@ -169,6 +169,11 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
   - Many chains change runtime and start reporting on the same day. Rollback is per job, but rolling back one hop mid-chain breaks stamping for the hops after it, and the rollback-state question (checkpoints, Delta protocol) is still untested; the QA rollback test matters more now.
   - By 8 December there are about two weeks of history; the 28-day baseline will still flag most scores as insufficient, so the first rules will be threshold-based (activity, freshness, volume bounds stated by the client).
   - For the client discussion: ask how often each critical Gold output must be updated (consumer cadence, as the daily Silver demo showed), which past incidents a rule should have caught (H19), and agree that engineering writes the rule rows.
+
+### 2026-12-05: scores and trends in shadow
+
+- **Corrected:** the scoring output table is `process_monitoring_scores_and_trends` (earlier entries recorded it as `process_scores_and_trends`).
+- **Deployed (production):** the scoring task writes modified z-scores and EWMA to `process_monitoring_scores_and_trends`. No alerting runs on them; I review the values in shadow.
 
 ---
 
