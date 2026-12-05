@@ -170,6 +170,10 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
   - By 8 December there are about two weeks of history; the 28-day baseline will still flag most scores as insufficient, so the first rules will be threshold-based (activity, freshness, volume bounds stated by the client).
   - For the client discussion: ask how often each critical Gold output must be updated (consumer cadence, as the daily Silver demo showed), which past incidents a rule should have caught (H19), and agree that engineering writes the rule rows.
 
+### 2026-12-05: scores and trends in shadow
+
+- **Deployed (production):** the scoring task writes modified z-scores and EWMA to `process_scores_and_trends`. No alerting runs on them; I review the values in shadow.
+
 ---
 
 ## Hypotheses
@@ -218,6 +222,7 @@ Not yet.
 - *(Answered 2026-11-17: statistics persisted to Delta; a separate alerting job collects all breaches and fails once with a summary.)* How is a breach signalled? *(Planned 2026-11-17: a staleness check on the latest statistics evaluation in the alerting job.)* What tells us the statistics are still being evaluated? Open: the allowed age.
 - What firing rate in shadow alerts is good enough to activate a rule?
 - Which known examples (past incidents, induced failures on QA) should each rule be checked against before activation (H19)?
+- *(Parked 2026-12-05.)* Are the current modified z-score and EWMA reliable enough to track changes in processing duration and input volume? Pooled vs per-slot centre and scale; CUSUM as an alternative to EWMA.
 
 **Release and stakeholders (2026-11-18)**
 
