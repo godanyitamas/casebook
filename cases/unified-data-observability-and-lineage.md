@@ -21,10 +21,10 @@ topics:
 > - **Settled:** raw `process_telemetry` plus three derived tables (`process_metrics_per_batch`, `process_metrics_per_hour`, `process_end_to_end_freshness`); `process_batch_dependencies` dropped and no views (2026-11-23, see Objects); Spark/platform identity, one raw table → `decisions/batch-telemetry-model.md`. Message histograms version 1, timestamp type dropped → `decisions/message-histogram-contract-v1.md`.
 > - **Running on QA (2026-11-17):** both aggregation jobs (`availableNow`, re-read from raw, `skipChangeCommits`); an end-to-end freshness module writing `process_end_to_end_freshness`, one row per (target batch, origin batch); since 2026-11-20 both run as tasks of one scheduled monitoring job.
 > - **Measured (one production day):** size/age distributions; histogram percentile errors against exact references; completion-age shares. One population exceeds the 2–5 min expectation (see Evidence).
-> - **Not verified:** identity lifetime (H1), replay (H2/H3), commit-split completeness (H12), lineage and end-to-end completeness (H7, H18), cross-day stability, performance.
+> - **Not verified:** identity after checkpoint reset and for concurrent queries (H1; stability across restarts observed, 2026-12-05), duplicate-free replay beyond the key check (H3), data-write replay (H2), commit-split completeness (H12), lineage and end-to-end completeness (H7, H18), cross-day stability, performance.
 > - **Monitoring, alerting and rollout:** moved to `cases/monitoring-and-alerting-on-unified-telemetry.md` (2026-11-23).
 > - **Release:** first production release on 25 November, bundled with the 18 LTS runtime migration. Legacy `processed_files` rows are planned for a one-time import as ledger evidence.
-> - **Next:** define and name the two end-to-end values; legacy import (`Datasource` → `job_id` mapping, cutoff, filtering in the streaming jobs); investigate the slow population; H1 and replay tests in production.
+> - **Next:** ~~define and name the two end-to-end values~~ (implemented, see 2026-11-18); legacy import (`Datasource` → `job_id` mapping, cutoff, filtering in the streaming jobs); investigate the slow population; H1 and replay tests in production.
 
 ## Problem
 
@@ -194,6 +194,7 @@ Details: `decisions/batch-telemetry-model.md`.
 - **Clarified: the table is also a ledger.** `processed_files`, and now `process_telemetry`, records which files have been processed; some jobs check it as a guarantee that a file is done, and reprocessing deletes the rows. Lookups use the file path and sometimes a legacy, arbitrary `Datasource` column, which `job_id` is expected to replace.
 - **Decided (history):** legacy rows are imported into `process_telemetry` once, as evidence that the files were ingested: null `query_id`/`batch_id`, `job_id` and `job_name` filled, plus a marker column. A job being recreated or renamed (new `job_id`, empty ledger) is rare and an accepted risk; a sturdier key (for example `source_id` + `job_name`) can be investigated later.
 - **Under consideration (not decided):** end-to-end freshness as two values: target `batch_end_ts` − origin batch start, and target `batch_end_ts` − earliest inferable source timestamp, so that a pipeline-speed expectation can be stated apart from source delay. Definition and naming open.
+- **Implemented (recorded 2026-12-05, from the table schema):** `process_end_to_end_freshness` has one row per (target batch, origin batch, origin source) and carries both values: `process_source_to_end_age_seconds` = target `batch_end_ts` − `origin_reference_ts` (earliest available source timestamp, with fallbacks; the bases used are recorded in `origin_timestamp_bases`), and `process_start_to_end_age_seconds` = target `batch_end_ts` − `origin_batch_start_ts`. Table comment: rows contain resolved origin evidence, not a guarantee of complete lineage. *Agent note:* the difference between the two values still contains Bronze consumer backlog and trigger interval, not only source delay (challenge below stands).
 - **Agent challenge (not verified):**
   - Origin batch start does not separate source from pipeline. The difference between the two values contains producer delay and transport, but also consumer backlog and trigger interval, which the pipeline owns. A rule on the first value can hold while Bronze falls behind; consumer backlog is one of the competing explanations for the slow population (see Evidence). A backlog signal (broker end offsets vs consumed offsets, parked) would split it.
   - Choose the metric for what it measures, not because the rule holds more easily; observed slowness must not relax the expectation (Freshness).
@@ -238,7 +239,8 @@ Against the 2–5 min expectation, traceability events had a **median completion
 
 ### Production (2026-11-25, first release)
 
-- **Observed (my report):** a handful of migrated jobs wrote to `process_telemetry` in production on 18 LTS; the monitoring job built the batch and hourly metrics and end-to-end freshness from it. A Kafka Bronze → Silver pair produced end-to-end rows. Not yet reconciled against raw; H1, H2/H3 and H12 not yet exercised. Details: `cases/monitoring-and-alerting-on-unified-telemetry.md`.
+- **Observed (my report):** a handful of migrated jobs wrote to `process_telemetry` in production on 18 LTS; the monitoring job built the batch and hourly metrics and end-to-end freshness from it. A Kafka Bronze → Silver pair produced end-to-end rows. Not yet reconciled against raw; H2 and H12 not yet exercised. Details: `cases/monitoring-and-alerting-on-unified-telemetry.md`.
+- **Observed (my report, 2026-12-05):** in production, jobs restarted across multiple job runs kept the same `query_id`. On QA, many restarts and mid-batch failures were tested, and `query_id` stayed stable. A duplicate check on (`query_id`, `batch_id`, `source_id`) in production found no duplicates (whether the key object was included: to confirm). Not covered: checkpoint reset, concurrent queries in one session.
 
 ### Local implementation evidence and its boundary
 
@@ -264,7 +266,7 @@ Stable decisions and their reasoning: `decisions/batch-telemetry-model.md` and `
 
 - **Monitoring job:** the batch, hourly and end-to-end tasks run in parallel over `process_telemetry`; a scoring task runs after all three and writes `process_scores_and_trends`. Scores, the rules table and the alerting job: `cases/monitoring-and-alerting-on-unified-telemetry.md`.
 - **Not present:** views of any kind (no batch or hourly facts views, no daily rollups); `process_batch_dependencies`, dropped as redundant because the ancestry walk reads raw directly.
-- **Not yet recorded:** whether the hourly merge matches on all three key columns; why batch metrics carry no `source_id`; the key of `process_end_to_end_freshness` and whether it merges or appends; the key of imported legacy rows (`file_path` + `job_id` + marker, expected).
+- **Not yet recorded:** whether the hourly merge matches on all three key columns; why batch metrics carry no `source_id`; whether `process_end_to_end_freshness` merges or appends (grain: target batch, origin batch, origin source; see 2026-11-18); the key of imported legacy rows (`file_path` + `job_id` + marker, expected).
 
 ### Principles
 
@@ -393,9 +395,9 @@ Id mix-up check (overlapping windows/keys across streams); per-partition offset 
 
 | # | Hypothesis | Step | Status |
 |---|---|---|---|
-| H1 | Local-property query id equals `StreamingQuery.id`, is stable across restarts, new after checkpoint reset, distinct per concurrent query | 1 | Mechanism observed; lifetime open |
+| H1 | Local-property query id equals `StreamingQuery.id`, is stable across restarts, new after checkpoint reset, distinct per concurrent query | 1 | Stable across restarts and mid-batch failures (production, QA); checkpoint reset and concurrent queries not observed |
 | H2 | Identity propagation leaves module data writes unchanged through replay, checkpoint reset and kills between writes | 2 | Open |
-| H3 | Telemetry append with the same `txnAppId`/`txnVersion` cannot duplicate on replay | 2 | Open |
+| H3 | Telemetry append with the same `txnAppId`/`txnVersion` cannot duplicate on replay | 2 | No duplicates found in production key check; mid-batch failures exercised on QA, duplicate check after those replays not recorded |
 | H4 | Stamping, aggregations and the persisted batch add acceptable overhead | 3 | Open |
 | H5 | Recorded upstream units are complete; split upstream batches appear in both readers | 3 | Split read observed once; completeness open |
 | H6 | Multi-source and multi-output jobs preserve input identity; mixed source types are detected | 4 | Open |
@@ -442,7 +444,7 @@ Id mix-up check (overlapping windows/keys across streams); per-partition offset 
 
 **End-to-end values and legacy import (2026-11-18)**
 
-- How are the two end-to-end values defined and named, and how is consumer backlog kept from being counted as source delay?
+- *(Defined and named, see 2026-11-18.)* How is consumer backlog kept from being counted as source delay?
 - Legacy import: `Datasource` → `job_id` mapping, cutoff per job, and whether the streaming jobs filter imported rows.
 
 **Files and platform**
