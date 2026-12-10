@@ -207,6 +207,8 @@ Details: `decisions/batch-telemetry-model.md`.
 - **Agent note (not verified):**
   - `upper()` fixes case but accepts typos. An unexpected value would not fail. It would become a new layer or source type that rules scoped by `layer`/`source_type` silently skip, which is a coverage gap in monitoring rather than an error.
   - Delta CHECK constraints on `process_telemetry` would cover every writer (modules, legacy import, ad-hoc fixes), while a writer assertion fails earlier, in the module's own run. `source_id` (R12) can only be partly checked by pattern.
+    - **My answer:** constraints are not a bad idea. A badly configured module would fail on QA, so production would not be affected.
+    - **Agent note:** this holds when the values come from configuration that is identical on QA and production and every module runs on QA before release. It does not cover values derived at runtime from production-only inputs (topic names, paths), configuration that differs between environments, or writers that skip QA (legacy import, ad-hoc fixes).
   - A cheap check that needs no code change: `SELECT DISTINCT layer, source_type` on production now. If it is clean, that is evidence the convention held, so far.
   - Related: *Proposed guardrails (not implemented)* already lists CHECK constraints per source type and envelope invariants (H14).
 
