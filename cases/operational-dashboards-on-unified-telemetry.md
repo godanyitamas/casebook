@@ -76,7 +76,8 @@ Supported if concrete complaints trace back to the preparation logic or `process
 - **New definitions will produce different numbers.** Users will compare the new delay and volume figures with the old ones. Completion age, end-to-end freshness and hourly volume are defined differently from the legacy metrics, so the numbers will differ even when both are right. Without a stated mapping of old definitions to new, a correct dashboard can still be read as unreliable.
   - **My answer:** I see no issue. Columns can be named anything; the client and I agree on what we want to see and name it accordingly. I came prepared: the columns for these delays and metrics exist, we only need to choose.
 - **Mapping the current layout first can anchor the redesign on the current state,** which is what you want to avoid. It works if each page is mapped together with its consumer and the decision it supports, so pages without one can be dropped.
-  - **My answer:** unclear what the point is (asked 2026-12-10).
+  - **My answer:** agreed; avoiding that anchoring is exactly my intent. I added two columns to the map, "what this does" (my understanding of what the page shows) and "new telemetry" (what I have for it).
+  - **Agent note:** both columns describe the data side; who uses each page and what they do with it is still to come from the alignment.
 - **Decision rights.** The earlier internal meetings already chose pages. Your approach reopens that choice; whether the client agreed to reopen it, and who signs off the target, is worth stating.
   - **My answer:** decisions are always open. My approach is gentle pushback and suggestions when I see that one outcome could be better than another.
 - **The dashboards and the transition overlap.** Unless the rebuild waits for the full file migration, it will run while some file jobs still report only to `processed_files`. Either it waits, or it reads both sources for a while, with two definitions side by side.
@@ -86,7 +87,10 @@ Supported if concrete complaints trace back to the preparation logic or `process
 
 ## Investigation
 
-Not started. Planned first step: the current-layout map from the dashboard owner, with the new tables and the target next to it.
+### 2026-12-10: layout map annotated
+
+- **Done:** next to the dashboard owner's layout map, I added two informal columns: "what this does" (my understanding of what each page shows) and "new telemetry" (what I have for it).
+- **Planned (2026-12-11):** propose an alignment with the dashboard owner, then start discussing what to build and how.
 
 ---
 
