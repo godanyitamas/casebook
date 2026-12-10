@@ -26,7 +26,7 @@ The business finds it slow, complicated and unreliable, and the direction is tow
 
 I anticipated this rework while designing the telemetry. It was too early to design for the dashboards, but I kept them in mind.
 
-Internal meetings had already decided which pages and reports to keep, or to merge into a single page. The current dashboard owner works mechanically: does what he is told. For me, rework means stepping back from what exists and starting from what we need: who consumes the data, what they want to see, and the steps that best get us there. The meeting with the client and the dashboard owner was useful for hearing exactly that.
+Internal meetings had already decided which pages and reports to keep, or to merge into a single page. For me, rework means stepping back from what exists and starting from what we need: who consumes the data, what they want to see, and the steps that best get us there. The meeting with the client and the dashboard owner was useful for hearing exactly that.
 
 It is also a chance to enrich the reporting: message and Delta sources were never covered, and the new tables are normalized and easy to join with system tables. I think building this is far simpler than the stored-procedure web.
 
@@ -69,10 +69,16 @@ Supported if concrete complaints trace back to the preparation logic or `process
 ## Agent challenge (not verified)
 
 - **The telemetry covers only part of the current dashboards.** Volume and processing delay map onto `process_telemetry`. The business-error page and the pre-landing delay come from other sources, and so does anything read from target tables. In particular, delay before the landing zone is a population that telemetry never sees: processing starts after it. The simplicity claim (H1) holds for the pages telemetry covers; the rest still needs a design.
+  - **My answer:** the pre-landing file log has two partition columns, prepared for pruning, and a file `source_id` contains both (parent folder and subfolder), so joining it to the new tables should not be hard. Every job will be plugged into the monitoring, so every job will produce telemetry. The error tables are the only source without an alternative yet; if needed, the same job and output table as before can stay.
+  - **Agent note:** the join then depends on `source_id` keeping the folder convention, which is the unenforced convention from the telemetry case (2026-12-10).
 - **Find out what "unreliable" means before building.** If it means wrong or inconsistent numbers, the cause may sit in the preparation logic or in `processed_files` itself (the telemetry case notes legacy reporting as inconsistent and fragmented). Moving tools fixes slowness and complexity but not necessarily trust. Two or three concrete past complaints would show which.
+  - **My answer:** agreed; I will ask the business which complaints they had.
 - **New definitions will produce different numbers.** Users will compare the new delay and volume figures with the old ones. Completion age, end-to-end freshness and hourly volume are defined differently from the legacy metrics, so the numbers will differ even when both are right. Without a stated mapping of old definitions to new, a correct dashboard can still be read as unreliable.
+  - **My answer:** I see no issue. Columns can be named anything; the client and I agree on what we want to see and name it accordingly. I came prepared: the columns for these delays and metrics exist, we only need to choose.
 - **Mapping the current layout first can anchor the redesign on the current state,** which is what you want to avoid. It works if each page is mapped together with its consumer and the decision it supports, so pages without one can be dropped.
+  - **My answer:** unclear what the point is (asked 2026-12-10).
 - **Decision rights.** The earlier internal meetings already chose pages. Your approach reopens that choice; whether the client agreed to reopen it, and who signs off the target, is worth stating.
+  - **My answer:** decisions are always open. My approach is gentle pushback and suggestions when I see that one outcome could be better than another.
 - **The dashboards and the transition overlap.** Unless the rebuild waits for the full file migration, it will run while some file jobs still report only to `processed_files`. Either it waits, or it reads both sources for a while, with two definitions side by side.
 - **Genie depends on table and column descriptions,** which connects this case to the metadata ownership case.
 
