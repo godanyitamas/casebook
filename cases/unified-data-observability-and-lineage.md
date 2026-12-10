@@ -200,6 +200,16 @@ Details: `decisions/batch-telemetry-model.md`.
   - The demo number is a worst case (minimum message timestamp, producer-supplied CreateTime), not typical age; "fresh enough" needs a threshold the business side has not set.
   - Legacy import: the aggregation streams and the end-to-end freshness module will pick up the imported rows (filter the marker or accept partial historical metrics, decided beforehand); import only rows from before each job's switch, or deduplicate by file, to avoid two ledger rows per file during dual reporting; `Datasource` → `job_id` needs a mapping, and values shared by several jobs cannot be assigned.
 
+### 2026-12-10: conventions documented, not enforced (reflection)
+
+- **Observed:** every module builds its own telemetry dataset, even though they all use the same case class. The conventions are carried by a wiki page, examples of migrated modules (new telemetry + 18 LTS), my reviews of colleagues' PRs and a strong team convention. The code only applies `upper()` to the columns. Nothing has gone wrong so far.
+- **My reflection:** it would have been smart to assert the conventions in code: how `source_id` is provided, `layer` only `BRONZE`/`SILVER`/`GOLD`, `source_type` only `MESSAGE`/`FILE`/`DELTA`.
+- **Agent note (not verified):**
+  - `upper()` fixes case but accepts typos. An unexpected value would not fail. It would become a new layer or source type that rules scoped by `layer`/`source_type` silently skip, which is a coverage gap in monitoring rather than an error.
+  - Delta CHECK constraints on `process_telemetry` would cover every writer (modules, legacy import, ad-hoc fixes), while a writer assertion fails earlier, in the module's own run. `source_id` (R12) can only be partly checked by pattern.
+  - A cheap check that needs no code change: `SELECT DISTINCT layer, source_type` on production now. If it is clean, that is evidence the convention held, so far.
+  - Related: *Proposed guardrails (not implemented)* already lists CHECK constraints per source type and envelope invariants (H14).
+
 ---
 
 ## Evidence
