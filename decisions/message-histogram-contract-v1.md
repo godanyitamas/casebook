@@ -50,6 +50,7 @@ Option B, under test in the POC. A and C remain fallbacks; C is the ground truth
 - **Responsibilities:** Core owns the pure constants object, identity/timing, storage normalization and persistence. Modules calculate histograms and sufficient statistics. Core does not aggregate or validate supplied histograms.
 - **No bounds lookup table yet.** Core-built facts read the object; test notebooks use version-labeled literals.
 - **Timestamp type is not stored** and is not a grain key. Age meaning is assumed CreateTime for all current sources (one observed day), with a proposed onboarding check per new source.
+- **Runtime change (2026-12-12):** production runs on 18 LTS since 25 November, so KLL sketches are available and the 16 LTS constraint no longer holds. The runtime migration came from an unrelated business need and was bundled with the monitoring release; the histogram choice did not anticipate it. Histograms are kept because they were the path chosen at the time and they fulfil the purpose; there is no further argument for them over sketches. *(Agent note: exact shares at the 120/300/600 s bounds, listed under Why, are a property sketches do not give exactly.)*
 
 ## Why
 
@@ -74,4 +75,4 @@ Option B, under test in the POC. A and C remain fallbacks; C is the ground truth
 - A dashboard or non-Core consumer must interpret buckets, or the bounds change: add a Core-managed lookup table (`version`, `metric`, `bounds`) and a shared SQL entry point for interpolation.
 - A non-CreateTime source appears: reintroduce timestamp-type evidence (e.g. min/max validation columns) or separate age populations.
 - Builder overhead (aggregation or the persisted batch) is unacceptable.
-- A runtime upgrade to 18.0+ makes KLL sketches available.
+- A runtime upgrade to 18.0+ makes KLL sketches available. *(Fired 2026-11-25; histograms kept, see Decision, 2026-12-12.)*

@@ -12,12 +12,12 @@ topics:
 
 # Monitoring and alerting on unified telemetry
 
-> **Handoff (2026-11-28)**
+> **Handoff (2026-12-12)**
 >
 > - **Running on QA:** one scheduled monitoring job (batch metrics, hourly metrics, end-to-end freshness, then a scoring notebook); a separate alerting notebook with generic and job- or source-type-specific rules.
-> - **Production since 25 November:** monitoring collects history; the alerting job is deployed but does not run, and no rules are active. One low-criticality Kafka Bronze job and its Silver consumer as the end-to-end demo; no issues so far. **8 December:** all migrated Kafka modules with their Silver and Gold downstream jobs. I am the release owner.
+> - **Production since 25 November:** monitoring collects history; the alerting job is deployed but does not run, and no rules are active. One low-criticality Kafka Bronze job and its Silver consumer as the end-to-end demo; no issues so far. **8 December:** almost every Kafka pipeline migrated end to end, no issues with 18 LTS or monitoring (see 2026-12-08). I was the release owner.
 > - **Not verified:** false-alarm rate of baseline rules (H17); baseline validity (pooled vs per-slot, history length); alerting behaviour with no matching observations, disabled specific rules and corrected earlier hours.
-> - **Next:** align the first rules with the client before 8 December; QA rollback test; reconcile one hour and one end-to-end row against raw; accumulate production history; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling.
+> - **Next:** align the first rules with the client (status after 8 December not recorded); QA rollback test; reconcile one hour and one end-to-end row against raw; accumulate production history; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling.
 
 Split on 2026-11-23 from `cases/unified-data-observability-and-lineage.md`, which keeps the telemetry model, identity, ledger, lineage and the mechanism of end-to-end freshness (what the two values mean). This case covers how those tables are used to monitor and alert, and how that is rolled out. Text below was moved verbatim; dates are when it was written. References to H1–H16, H18, R-items and the Freshness, Evidence and Design sections point to that case.
 
@@ -173,6 +173,17 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
 ### 2026-12-05: scores and trends in shadow
 
 - **Deployed (production):** the scoring task writes modified z-scores and EWMA to `process_scores_and_trends`. No alerting runs on them; I review the values in shadow.
+
+### 2026-12-08: Kafka pipelines released
+
+- **Released:** almost every Kafka pipeline, end to end (Bronze and its downstream Silver jobs), on 18 LTS with the new Core version.
+- **My role:** migrating the Kafka pipelines; as release owner, reviewing the other team members' PRs in the release, coordinating between them and doing the release itself.
+- **Procedure:** Bronze and downstream Silver jobs were paused during the update; Bronze jobs started first, Silver jobs once Bronze was confirmed.
+- **Observed (my report):** no issues with 18 LTS or monitoring.
+- **Agent note (not verified):**
+  - Starting Bronze before Silver applies producers-before-consumers at release time, so the first Silver batches already read stamped data.
+  - End-to-end freshness now exists for most Kafka flows: the first real data against the 2–5 min expectation beyond the one slow population (telemetry case, Evidence).
+  - Which pipelines are not yet migrated, and the QA rollback test, are not recorded.
 
 ---
 
