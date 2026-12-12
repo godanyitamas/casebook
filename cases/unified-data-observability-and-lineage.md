@@ -21,7 +21,7 @@ topics:
 > - **Settled:** raw `process_telemetry` plus three derived tables (`process_metrics_per_batch`, `process_metrics_per_hour`, `process_end_to_end_freshness`); `process_batch_dependencies` dropped and no views (2026-11-23, see Objects); Spark/platform identity, one raw table → `decisions/batch-telemetry-model.md`. Message histograms version 1, timestamp type dropped → `decisions/message-histogram-contract-v1.md`.
 > - **Running on QA (2026-11-17):** both aggregation jobs (`availableNow`, re-read from raw, `skipChangeCommits`); an end-to-end freshness module writing `process_end_to_end_freshness`, one row per (target batch, origin batch); since 2026-11-20 both run as tasks of one scheduled monitoring job.
 > - **Measured (one production day):** size/age distributions; histogram percentile errors against exact references; completion-age shares. One population exceeds the 2–5 min expectation (see Evidence).
-> - **Not verified:** identity after checkpoint reset and for concurrent queries (H1; stability across restarts observed, 2026-12-05), duplicate-free replay beyond the key check (H3), data-write replay (H2), commit-split completeness (H12), lineage and end-to-end completeness (H7, H18), cross-day stability, performance.
+> - **Not verified:** identity after checkpoint reset and for concurrent queries (H1; stability across restarts observed, 2026-12-05), replay after a checkpoint reset or a hard kill (H2/H3; replay after a failed telemetry commit observed, 2026-12-12), commit-split completeness (H12), lineage and end-to-end completeness (H7, H18), cross-day stability, performance.
 > - **Monitoring, alerting and rollout:** moved to `cases/monitoring-and-alerting-on-unified-telemetry.md` (2026-11-23).
 > - **Release:** first production release on 25 November, bundled with the 18 LTS runtime migration. Legacy `processed_files` rows are planned for a one-time import as ledger evidence.
 > - **Next:** ~~define and name the two end-to-end values~~ (implemented, see 2026-11-18); legacy import (`Datasource` → `job_id` mapping, cutoff, filtering in the streaming jobs; not done yet, planned, 2026-12-05); investigate the slow population; H1 and replay tests in production.
@@ -212,6 +212,22 @@ Details: `decisions/batch-telemetry-model.md`.
     - **Agent note:** this holds when the values come from configuration that is identical on QA and production and every module runs on QA before release. It does not cover values derived at runtime from production-only inputs (topic names, paths), configuration that differs between environments, or writers that skip QA (legacy import, ad-hoc fixes).
   - A cheap check that needs no code change: `SELECT DISTINCT layer, source_type` on production now. If it is clean, that is evidence the convention held, so far.
   - Related: *Proposed guardrails (not implemented)* already lists CHECK constraints per source type and envelope invariants (H14).
+
+### 2026-12-12: CHECK constraints on `process_telemetry`
+
+- **Decided and deployed (QA and production):** a nullable `is_legacy_import` BOOLEAN (only the legacy import sets `true`; NULL = normal row) and four CHECK constraints:
+  1. Databricks identity (`job_id`, `job_run_id`, `task_run_id`, non-empty `job_name` and `task_name`) not null, unless `coalesce(is_legacy_import, false)`;
+  2. `source_type` not null and in `FILE`/`MESSAGE`/`DELTA`;
+  3. `layer` not null and in `BRONZE`/`SILVER`/`GOLD`;
+  4. a `FILE` row's `source_id` is exactly two segments (`^[^/]+/[^/]+$`, parent folder / subfolder; no `upper()` on `source_id`). Legacy file rows will be built in the same shape, so no exemption.
+- **Not a constraint:** upstream query and batch ids on `DELTA` rows. External inputs (R3) and consumers of unmigrated producers legitimately have none; a constraint would crash them and hide the unresolved references H18 counts. A monitoring check on the null share per job instead.
+- **Why production too:** QA is the main driver (local tests stay nullable because constraints exist only on the QA and production tables). On production, human error is still possible when creating the production Terraform: a forgotten parameter, a wrong JAR.
+- **Tested (dev):** a writer on the old `BatchTelemetryResult`, without the new column, appended after the column was added. The batch, hourly and end-to-end freshness jobs ran through the schema change.
+- **Observed (QA):** the violation count found rows with null Databricks identity, written by a colleague's test that omitted the identity parameters. Cleaned up before adding the constraints. So the unenforced convention had already been broken on QA (2026-12-10: "nothing has gone wrong so far"); nobody noticed until the check. The derived rows built from the deleted raw rows stay, because the aggregation streams skip delete commits; harmless on QA, but the gap is real (2026-11-17).
+- **Deployed:** the column and the constraints through a notebook that retries `ADD CONSTRAINT` until it commits (each ALTER scans the table and loses to concurrent appends). The ALTER succeeding on production also means no existing production row violated the rules.
+- **Observed (production):** several Kafka jobs failed with a metadata-change conflict and restarted. Afterwards, for those jobs: no duplicate telemetry (key check), no duplicate data in their output, `query_id` unchanged.
+- **Agent interpretation (not verified):** a metadata change on `process_telemetry` conflicts only with transactions on that table, i.e. the telemetry append, which is written last. These failures therefore happened after the data write had committed, the "failure between writes" case of H2/H3. One occurrence on a few jobs, and a conflict at commit rather than a hard kill mid-write.
+- **Open:** a Core check of the Terraform parameters at job start (fails before any data write; proposed, not decided); `decisions/batch-telemetry-model.md` still describes the marker column without its name or null meaning.
 
 ---
 
@@ -408,8 +424,8 @@ Id mix-up check (overlapping windows/keys across streams); per-partition offset 
 | # | Hypothesis | Step | Status |
 |---|---|---|---|
 | H1 | Local-property query id equals `StreamingQuery.id`, is stable across restarts, new after checkpoint reset, distinct per concurrent query | 1 | Stable across restarts and mid-batch failures (production, QA); checkpoint reset and concurrent queries not observed |
-| H2 | Identity propagation leaves module data writes unchanged through replay, checkpoint reset and kills between writes | 2 | Open |
-| H3 | Telemetry append with the same `txnAppId`/`txnVersion` cannot duplicate on replay | 2 | No duplicates found in production key check; mid-batch failures exercised on QA, duplicate check after those replays not recorded |
+| H2 | Identity propagation leaves module data writes unchanged through replay, checkpoint reset and kills between writes | 2 | No duplicate data after replays following a failed telemetry commit (a few production jobs, 2026-12-12); checkpoint reset and hard kills open |
+| H3 | Telemetry append with the same `txnAppId`/`txnVersion` cannot duplicate on replay | 2 | No duplicates found in production key check; mid-batch failures exercised on QA, duplicate check after those replays not recorded; no duplicates after production replays following a failed telemetry commit (2026-12-12) |
 | H4 | Stamping, aggregations and the persisted batch add acceptable overhead | 3 | Open |
 | H5 | Recorded upstream units are complete; split upstream batches appear in both readers | 3 | Split read observed once; completeness open |
 | H6 | Multi-source and multi-output jobs preserve input identity; mixed source types are detected | 4 | Open |

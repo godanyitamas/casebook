@@ -40,7 +40,7 @@ A file-only `processed_files` reporting table had to be extended to file, messag
 - **Facts:** `process_metrics_per_batch`, exactly one flat row per (`query_id`, `batch_id`), scalar `source_type`, with ready-to-use means, bounds, coverage and completion ages built alongside mergeable sums/counts.
 - **Relationships:** `process_batch_dependencies`, observed producer-batch → consumer-batch edges per consumed Delta table. *(Dropped 2026-11-23: redundant; the edges are in raw Delta rows and the ancestry walk reads raw directly.)*
 - **End-to-end freshness (2026-11-17):** `process_end_to_end_freshness`, one row per (target batch, origin batch), built by walking ancestry in raw. Which time values it carries is still open (case log, 2026-11-18).
-- **Ledger (2026-10-29, 2026-11-18):** for files, `process_telemetry` is also the processed-files ledger. Jobs check it as a guarantee that a file is done; deleting a file's row makes the job reprocess it, and metrics are not corrected retrospectively. Legacy `processed_files` rows are imported once (null `query_id`/`batch_id`, `job_id` and `job_name` filled, a marker column) so the ledger stays continuous.
+- **Ledger (2026-10-29, 2026-11-18):** for files, `process_telemetry` is also the processed-files ledger. Jobs check it as a guarantee that a file is done; deleting a file's row makes the job reprocess it, and metrics are not corrected retrospectively. Legacy `processed_files` rows are imported once (null `query_id`/`batch_id`, `job_id` and `job_name` filled, `is_legacy_import` = `true`) so the ledger stays continuous. *(2026-12-12: nullable BOOLEAN, NULL = normal row; readers filter `is_legacy_import IS NOT TRUE`, not `= false`.)*
 - **Hourly trends (2026-10-25):** `process_metrics_per_hour`, one row per (`job_id`, `source_id`, processing hour of `batch_end_ts` in UTC), built directly from raw: volume, sums/counts, merged message histograms, exact file size/age percentiles and threshold counts, and processing-time percentiles over the hour's distinct batches. Serves every time-window monitoring purpose.
 - **Layout (2026-10-25):** raw clustered on (`job_name`, `batch_date`), `process_metrics_per_hour` on (`job_name`, `process_hour`); no partitioning. `job_name` leads because the readers, people and reports, know jobs by name. A renamed job splits name-filtered history; trend continuity uses `job_id`.
 - **Naming (2026-10-29):** raw `process_telemetry`, per-batch `process_metrics_per_batch`, hourly `process_metrics_per_hour`, edges `process_batch_dependencies` (formerly `batch_telemetry`, `batch_facts`, `hourly_facts`, `batch_dependencies`). `process_` is a namespace prefix only; the grain is in the suffix. Hourly columns (2026-10-30): key `process_hour`, the UTC hour containing `batch_end_ts` (processing time, not event time); date `batch_date`, as in raw.
@@ -49,6 +49,7 @@ A file-only `processed_files` reporting table had to be extended to file, messag
 - **Identity:** (`query_id`, `batch_id`) from the SparkContext local property `sql.streaming.queryId` read on the batch thread; `job_id` for continuity; run ids per attempt; job/task names as labels only.
 - **Stamp on write, record on read:** producers propagate their query/batch identity in output data; consumers record the upstream keys they read.
 - **Telemetry idempotency only:** telemetry appends use `txnAppId` = query id, `txnVersion` = batch id. Module data-write transaction ids are not changed in this migration.
+- **Integrity constraints (2026-12-12):** CHECK constraints on `process_telemetry` in QA and production (local test tables stay unconstrained): Databricks identity present unless `is_legacy_import`; `source_type` in `FILE`/`MESSAGE`/`DELTA`; `layer` in `BRONZE`/`SILVER`/`GOLD`; a `FILE` row's `source_id` is `parent/subfolder`. Upstream ids on `DELTA` rows are monitored, not constrained: external inputs and consumers of unmigrated producers legitimately have none.
 - **Messages:** source type `MESSAGE` with `message_*` columns and `message_system` (`KAFKA` | `EVENT_HUBS`); semantics are Kafka-consumer-API semantics. Histogram details: `decisions/message-histogram-contract-v1.md`.
 
 ## Why
@@ -71,6 +72,8 @@ A file-only `processed_files` reporting table had to be extended to file, messag
 - Persisted derived tables are only as correct as their build (2026-10-29): a scheduled `availableNow` stream over raw (`skipChangeCommits`) re-reads the changed batches and every affected hour from raw and merges, replacing matched rows, so late, replayed or split raw commits trigger their own recomputation without a lookback. The checkpoint only moves forward: logic changes need a batch backfill through the same function, and raw file retention (14 days) bounds how long the job may stay stopped. Both builds carry the integrity checks (duplicate raw rows, one source type per batch, histogram totals vs counts).
 - Daily file percentiles cannot be derived from hourly rows and are available only while raw is retained. `batch_date` is a UTC day; a local-day report spans two `batch_date` values.
 - Hourly processing-time percentiles assign each batch to the hour it ended.
+- A constraint violation fails the telemetry append after the module's data write; the batch replays and fails again until the configuration is fixed.
+- Every `ALTER` on `process_telemetry` (columns, constraints) is a metadata change that fails concurrent writers' commits; with always-on Kafka jobs, expect some to restart (observed 2026-12-12, clean restarts).
 
 ## What would make me reconsider
 
@@ -82,3 +85,4 @@ A file-only `processed_files` reporting table had to be extended to file, messag
 - The derived-table builds turn out costly, or monitoring reads do not get cheaper.
 - Daily or longer-window file percentiles are needed beyond raw retention (→ file histograms).
 - The aggregation stream cannot keep up, or must stay stopped longer than raw file retention allows.
+- A constraint blocks a legitimate writer: a new source type or layer, or a `source_id` shape a new source cannot meet.
