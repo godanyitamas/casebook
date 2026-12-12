@@ -19,7 +19,7 @@ topics:
 > **Handoff (2026-11-23)**
 >
 > - **Settled:** raw `process_telemetry` plus three derived tables (`process_metrics_per_batch`, `process_metrics_per_hour`, `process_end_to_end_freshness`); `process_batch_dependencies` dropped and no views (2026-11-23, see Objects); Spark/platform identity, one raw table → `decisions/batch-telemetry-model.md`. Message histograms version 1, timestamp type dropped → `decisions/message-histogram-contract-v1.md`.
-> - **Running on QA (2026-11-17):** both aggregation jobs (`availableNow`, re-read from raw, `skipChangeCommits`); an end-to-end freshness module writing `process_end_to_end_freshness`, one row per (target batch, origin batch); since 2026-11-20 both run as tasks of one scheduled monitoring job.
+> - **Running on QA (2026-11-17):** both aggregation jobs (`availableNow`, re-read from raw, `skipChangeCommits`); an end-to-end freshness module writing `process_end_to_end_freshness`, one row per (target batch, origin batch, origin source); since 2026-11-20 both run as tasks of one scheduled monitoring job.
 > - **Measured (one production day):** size/age distributions; histogram percentile errors against exact references; completion-age shares. One population exceeds the 2–5 min expectation (see Evidence).
 > - **Not verified:** identity after checkpoint reset and for concurrent queries (H1; stability across restarts observed, 2026-12-05), replay after a checkpoint reset or a hard kill (H2/H3; replay after a failed telemetry commit observed, 2026-12-12), commit-split completeness (H12), lineage and end-to-end completeness (H7, H18), cross-day stability, performance.
 > - **Monitoring, alerting and rollout:** moved to `cases/monitoring-and-alerting-on-unified-telemetry.md` (2026-11-23).
@@ -222,12 +222,12 @@ Details: `decisions/batch-telemetry-model.md`.
   4. a `FILE` row's `source_id` is exactly two segments (`^[^/]+/[^/]+$`, parent folder / subfolder; no `upper()` on `source_id`). Legacy file rows will be built in the same shape, so no exemption.
 - **Not a constraint:** upstream query and batch ids on `DELTA` rows. External inputs (R3) and consumers of unmigrated producers legitimately have none; a constraint would crash them and hide the unresolved references H18 counts. A monitoring check on the null share per job instead.
 - **Why production too:** QA is the main driver (local tests stay nullable because constraints exist only on the QA and production tables). On production, human error is still possible when creating the production Terraform: a forgotten parameter, a wrong JAR.
-- **Tested (dev):** a writer on the old `BatchTelemetryResult`, without the new column, appended after the column was added. The batch, hourly and end-to-end freshness jobs ran through the schema change.
+- **Tested (dev):** a writer on the old telemetry case class, without the new column, appended after the column was added. The batch, hourly and end-to-end freshness jobs ran through the schema change.
 - **Observed (QA):** the violation count found rows with null Databricks identity, written by a colleague's test that omitted the identity parameters. Cleaned up before adding the constraints. So the unenforced convention had already been broken on QA (2026-12-10: "nothing has gone wrong so far"); nobody noticed until the check. The derived rows built from the deleted raw rows stay, because the aggregation streams skip delete commits; harmless on QA, but the gap is real (2026-11-17).
 - **Deployed:** the column and the constraints through a notebook that retries `ADD CONSTRAINT` until it commits (each ALTER scans the table and loses to concurrent appends). The ALTER succeeding on production also means no existing production row violated the rules.
 - **Observed (production):** several Kafka jobs failed with a metadata-change conflict and restarted. Afterwards, for those jobs: no duplicate telemetry (key check), no duplicate data in their output, `query_id` unchanged.
 - **Agent interpretation (not verified):** a metadata change on `process_telemetry` conflicts only with transactions on that table, i.e. the telemetry append, which is written last. These failures therefore happened after the data write had committed, the "failure between writes" case of H2/H3. One occurrence on a few jobs, and a conflict at commit rather than a hard kill mid-write.
-- **Open:** a Core check of the Terraform parameters at job start (fails before any data write; proposed, not decided); `decisions/batch-telemetry-model.md` still describes the marker column without its name or null meaning.
+- **Open:** a Core check of the Terraform parameters at job start (fails before any data write; proposed, not decided); ~~`decisions/batch-telemetry-model.md` still describes the marker column without its name or null meaning~~ (done, 2026-12-12).
 
 ---
 
@@ -289,7 +289,7 @@ Stable decisions and their reasoning: `decisions/batch-telemetry-model.md` and `
 | `process_telemetry` | every job, through the Core writer | input object consumed by one batch, in the job's own unit: file, topic/partition range, upstream Delta batch | the three monitoring tasks; jobs checking whether a file is processed; the alerting job (`max()` per job as an activity check) |
 | `process_metrics_per_batch` | monitoring job, batch task | batch (`query_id`, `batch_id`) | scoring task, alerting job |
 | `process_metrics_per_hour` | monitoring job, hourly task | (`job_id`, `source_id`, `process_hour`) | scoring task, alerting job |
-| `process_end_to_end_freshness` | monitoring job, end-to-end task | (target batch, origin batch) | alerting job |
+| `process_end_to_end_freshness` | monitoring job, end-to-end task | (target batch, origin batch, origin source) | alerting job |
 | legacy `processed_files` | jobs during dual reporting | file | legacy consumers until migrated |
 
 - **Monitoring job:** the batch, hourly and end-to-end tasks run in parallel over `process_telemetry`; a scoring task runs after all three and writes `process_scores_and_trends`. Scores, the rules table and the alerting job: `cases/monitoring-and-alerting-on-unified-telemetry.md`.

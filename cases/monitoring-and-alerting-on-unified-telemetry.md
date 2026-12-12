@@ -12,12 +12,12 @@ topics:
 
 # Monitoring and alerting on unified telemetry
 
-> **Handoff (2026-11-28)**
+> **Handoff (2026-12-12)**
 >
 > - **Running on QA:** one scheduled monitoring job (batch metrics, hourly metrics, end-to-end freshness, then a scoring notebook); a separate alerting notebook with generic and job- or source-type-specific rules.
-> - **Production since 25 November:** monitoring collects history; the alerting job is deployed but does not run, and no rules are active. One low-criticality Kafka Bronze job and its Silver consumer as the end-to-end demo; no issues so far. **8 December:** all migrated Kafka modules with their Silver and Gold downstream jobs. I am the release owner.
+> - **Production since 25 November:** monitoring collects history; the alerting job is deployed but does not run, and no rules are active. One low-criticality Kafka Bronze job and its Silver consumer as the end-to-end demo; no issues so far. **8 December:** almost every Kafka pipeline migrated end to end, no issues with 18 LTS or monitoring (see 2026-12-08). I was the release owner.
 > - **Not verified:** false-alarm rate of baseline rules (H17); baseline validity (pooled vs per-slot, history length); alerting behaviour with no matching observations, disabled specific rules and corrected earlier hours.
-> - **Next:** align the first rules with the client before 8 December; QA rollback test; reconcile one hour and one end-to-end row against raw; accumulate production history; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling.
+> - **Next:** align the first rules with the client (postponed: end-of-year rush, see 2026-12-12); meanwhile check production records and the shadow z-score/EWMA values; QA rollback test; reconcile one hour and one end-to-end row against raw; accumulate production history; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling.
 
 Split on 2026-11-23 from `cases/unified-data-observability-and-lineage.md`, which keeps the telemetry model, identity, ledger, lineage and the mechanism of end-to-end freshness (what the two values mean). This case covers how those tables are used to monitor and alert, and how that is rolled out. Text below was moved verbatim; dates are when it was written. References to H1–H16, H18, R-items and the Freshness, Evidence and Design sections point to that case.
 
@@ -173,6 +173,30 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
 ### 2026-12-05: scores and trends in shadow
 
 - **Deployed (production):** the scoring task writes modified z-scores and EWMA to `process_scores_and_trends`. No alerting runs on them; I review the values in shadow.
+
+### 2026-12-08: Kafka pipelines released
+
+- **Released:** almost every Kafka pipeline, end to end (Bronze and its downstream Silver jobs), on 18 LTS with the new Core version.
+- **My role:** migrating the Kafka pipelines; as release owner, reviewing the other team members' PRs in the release, coordinating between them and doing the release itself.
+- **Procedure:** Bronze and downstream Silver jobs were paused during the update; Bronze jobs started first, Silver jobs once Bronze was confirmed.
+- **Observed (my report):** no issues with 18 LTS or monitoring.
+- **Agent note (not verified):**
+  - Starting Bronze before Silver applies producers-before-consumers at release time, so the first Silver batches already read stamped data.
+  - End-to-end freshness now exists for most Kafka flows: the first real data against the 2–5 min expectation beyond the one slow population (telemetry case, Evidence).
+  - Which pipelines are not yet migrated, and the QA rollback test, are not recorded.
+
+### 2026-12-12: rule alignment postponed, first rules proposed
+
+- **Status:** the rule alignment with the client has not happened; the client is busy with the end-of-year rush. For me it means more time to check the production records and the shadow z-score and EWMA values.
+- **Proposed first rules (Kafka, simple and basic):** activity (has this job written anything in the last x minutes); batch processing time; end-to-end freshness.
+- **Proposed route:** the client gathers what they want; I check with queries how the real data behaves against the proposed rules; then a shadow alert only for me and/or a client-side person before going live.
+- **Timing:** with the holidays coming, the client may not want live alerts now.
+- **Agent note (not verified):**
+  - Activity: a quiet topic runs no micro-batch and writes no row (open question, quiet topics), so x per job or topic, or known quiet hours, decides the false-alarm rate.
+  - Processing time: batches after a pause or restart are larger (the 8 December procedure paused Bronze), so a fixed threshold fires after every release unless releases are excluded or the rule allows for catch-up.
+  - End-to-end freshness: which value (source-to-end or start-to-end), and for scheduled consumers the threshold has to include the consumer's cadence (the daily Silver demo). The traceability population already exceeds 300 s for about a third of messages on the measured day, so a 2–5 min rule would fire there from the start; the query check before going live is where this shows.
+  - Holidays distort the history: a 28-day rolling baseline in January will contain the holiday weeks, so normal January volume may score as anomalous. Exclude or flag those days before score-based rules go live.
+  - The query check measures false alarms (H17); catching real problems (H19) still needs known examples, for example past incidents the client remembers.
 
 ---
 
