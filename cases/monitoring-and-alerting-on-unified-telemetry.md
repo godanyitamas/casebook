@@ -12,12 +12,13 @@ topics:
 
 # Monitoring and alerting on unified telemetry
 
-> **Handoff (2026-12-12)**
+> **Handoff (2026-12-17)**
 >
 > - **Running on QA:** one scheduled monitoring job (batch metrics, hourly metrics, end-to-end freshness, then a scoring notebook); a separate alerting notebook with generic and job- or source-type-specific rules.
 > - **Production since 25 November:** monitoring collects history; the alerting job is deployed but does not run, and no rules are active. One low-criticality Kafka Bronze job and its Silver consumer as the end-to-end demo; no issues so far. **8 December:** almost every Kafka pipeline migrated end to end, no issues with 18 LTS or monitoring (see 2026-12-08). I was the release owner.
-> - **Not verified:** false-alarm rate of baseline rules (H17); baseline validity (pooled vs per-slot, history length); alerting behaviour with no matching observations, disabled specific rules and corrected earlier hours.
-> - **Next:** align the first rules with the client (postponed: end-of-year rush, see 2026-12-12); meanwhile check production records and the shadow z-score/EWMA values; QA rollback test; reconcile one hour and one end-to-end row against raw; accumulate production history; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling.
+> - **17 December (agent review, not yet accepted):** the v1 scores and trends were measured on production history and look too noisy to alert on; per-slot baselines (hour of day, in-sample) did not reduce the noise. A v2 scoring notebook was drafted and dry-run read-only, not deployed (see 2026-12-17).
+> - **Not verified:** false-alarm rate of baseline rules (H17); baseline validity (pooled vs per-slot, history length); alerting behaviour with no matching observations, disabled specific rules and corrected earlier hours; whether the v2 scoring draft holds beyond a one-week dry run.
+> - **Next:** review the v2 scoring draft and decide whether to run it in shadow next to v1 (see 2026-12-17); align the first rules with the client (postponed: end-of-year rush, see 2026-12-12); meanwhile check production records and the shadow z-score/EWMA values; QA rollback test; reconcile one hour and one end-to-end row against raw; accumulate production history; add rules one at a time with shadow alerts; staleness check on the statistics; quiet-topic handling.
 
 Split on 2026-11-23 from `cases/unified-data-observability-and-lineage.md`, which keeps the telemetry model, identity, ledger, lineage and the mechanism of end-to-end freshness (what the two values mean). This case covers how those tables are used to monitor and alert, and how that is rolled out. Text below was moved verbatim; dates are when it was written. References to H1–H16, H18, R-items and the Freshness, Evidence and Design sections point to that case.
 
@@ -59,6 +60,7 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
   - The recited rules schema has no scope (job, source type) or enabled column, yet the alerting notebook selects the most specific rule and a disabled specific rule suppresses a generic one (2026-11-20). Either the columns exist and were not recited, or matching works differently; check the real schema. A comparison direction (above or below the threshold) is also not listed. The recited grains (`hour`, `batch`, `lineage`) have no place for the activity rule, which reads raw directly; if all rules live in the table, it needs one (agent note, 2026-11-24).
   - The activity check over raw: without a date filter, `max()` per job scans history; with one, a job that has been silent longer than the window disappears instead of alerting. Starting from an expected job list avoids both.
   - Scores at two grains in one table: the key must include the grain, or a batch row and an hour row for the same job and metric collide.
+    - *Agent check (2026-12-17, scoring notebook code):* the merge key includes grain and metric; hour rows match on job, source and hour, batch rows on query and batch id, so the two grains do not collide.
 
 ---
 
@@ -198,6 +200,33 @@ The telemetry tables are listed in the telemetry case (Design → Objects).
   - Holidays distort the history: a 28-day rolling baseline in January will contain the holiday weeks, so normal January volume may score as anomalous. Exclude or flag those days before score-based rules go live.
   - The query check measures false alarms (H17); catching real problems (H19) still needs known examples, for example past incidents the client remembers.
 
+
+### 2026-12-17: scores and trends measured on production; v2 scoring drafted
+
+- **Measured (agent queries on the production scores and hourly metrics tables, 25 November to 17 December; not yet reviewed by me):**
+  - About 9 % of score rows have a PROVISIONAL baseline; only a handful of jobs reach it at hourly grain. Most batch alarms come from a single high-frequency Kafka Bronze job.
+  - On PROVISIONAL rows, |z| > 3.5 on about 5 % of hourly input-volume scores (nominal for normal noise about 0.05 %; roughly one alarm per series per day), 4 % for message bytes and 1 % for batch duration. EWMA outside ±1 on about 5–21 % of rows (nominal about 0.3 %).
+  - Pooled vs per slot (23 series active in at least 90 % of hours, in-sample): removing the hour-of-day median shrank the scale by 6–21 % and left the share of hours beyond 3.5 unchanged (around 10–16 % in every variant), so the residuals shrank with the scale. These rates come from a different population and method (23 dense series, in-sample) than the PROVISIONAL rates above and are not directly comparable. Per-hour slots held 9–18 points. Median z by hour of day was flat.
+  - Apparent noise sources: upward spikes (most volume exceedances are high); the 0.05 scale floor (a +19 % hour already gives z 3.5; the floor was applied on about a quarter of input-volume rows); missing hours (no row, so an outage is not scored and only the catch-up hour is); lag-1 autocorrelation of z around 0.4–0.5, while the ±1 EWMA limit assumes independence; per-micro-batch duration (up to about 130 batches per hour, so the EWMA remembers minutes).
+- **Built (agent, on request; not deployed, not yet reviewed by me):** a v2 scoring notebook, written to a separate output table:
+  - pooled rolling baseline kept;
+  - duration scored per hour (hourly p95), per-batch scoring off by default;
+  - missing hours of series active in at least 90 % of the last 7 days filled with zero volume and flagged;
+  - scale floor per metric (0.15 counts and sums, 0.10 duration, 0.05 mean sizes; volume-aware floor for counts);
+  - persistent signal (at least 2 breaches in the last 3 hours) and a catch-up-after-dip flag;
+  - EWMA of z clipped to ±4, fed only by PROVISIONAL scores, decayed over missing hours, limit widened for autocorrelation;
+  - CUSUM of clipped z (k 0.5, h 5);
+  - series class (dense, regular, sparse, new); sparse series are not point-evaluated;
+  - a read-only firing-rate check per series per week.
+- **Dry run (agent, read-only, 10–17 December, PROVISIONAL rows):** persistent alarms on 0.4–0.9 % of hours (about one per series per week); EWMA breaches 0–4.5 % (v1 0.8–24 % on the same window). 89 empty hours were filled; 26 of them scored unusually low, hours v1 could not score; not yet checked against job runs (outage, quiet topic or reporting gap). Point alarms on input volume therefore rose slightly (size not recorded).
+- **To decide (me):** run v2 in shadow next to v1 or replace v1; retire per-batch duration scoring; which trend (EWMA, CUSUM or both) feeds score-based rules; the shadow firing rate that makes a rule ready (agent proposal: under one alarm per series per week, plus known examples caught, H19).
+- **Agent note (not verified):**
+  - Thin evidence: one week, 1–3 PROVISIONAL series per metric, parameters chosen by the agent. In the dry-run comparison the EWMA limit was estimated on the same week it was checked against; the notebook itself estimates it only from earlier hours.
+  - The pooled-vs-slot comparison is in-sample (each hour is part of its own baseline), which flatters per-slot variants; it does not test hour of week.
+  - A series silent for more than 7 days is no longer expected, so v2 neither fills nor scores it; the expected-process list (2026-11-24) is still needed.
+  - Holiday weeks will enter the 28-day baseline in January (2026-12-12); v2 does not handle them.
+  - Persisted scores are still not recomputed when an earlier hour changes (2026-11-20).
+
 ---
 
 ## Hypotheses
@@ -206,8 +235,10 @@ Numbering continues from the telemetry case.
 
 | # | Hypothesis | Status |
 |---|---|---|
-| H17 | General per-job baseline rules with validity flags give an acceptable false-alarm rate across ~200 jobs on real data | Open; shadow alerts planned |
+| H17 | General per-job baseline rules with validity flags give an acceptable false-alarm rate across ~200 jobs on real data | Open; shadow alerts planned. Agent measurement 2026-12-17 (to review): v1 scores would not be acceptable as raw score thresholds (about 5 % of hourly volume scores beyond 3.5) |
 | H19 | Rules fire on real problems: known examples (past incidents or deliberately induced failures) are caught, not only false alarms avoided | Open; known examples not yet listed |
+| H20 | A pooled rolling baseline (centre and scale across all hours) is adequate for hourly volume; per-hour-of-day centring does not reduce noise on about 3 weeks of history (hour of week not tested) | Proposed by agent 2026-12-17; supported in-sample on 23 dense series, to review |
+| H21 | Zero-filled missing hours plus a persistence rule make outages visible while keeping alarms near one per series per week | Proposed by agent 2026-12-17; one-week dry run only |
 
 ---
 
@@ -238,15 +269,18 @@ Not yet.
 - How will score- and trend-based rules use baseline-validity flags, and how will missing or stale evaluations be detected before alerting is activated?
 - When facts for an earlier hour change, should persisted scores be recomputed, and how will that be detected?
 - Does a disabled specific rule intentionally exempt its scope from a generic rule?
-- Is the 28-day baseline pooled across hours, or per hour of day / hour of week? Pooling hides seasonality; per-slot baselines leave few points per slot (4 per hour-of-week slot in 28 days).
-- Are the sample count and history span persisted next to each score, or only the resulting baseline status?
-- How much history makes a baseline valid, per baseline type (same hour of week vs pooled or rolling)? Which flags and reason codes are stored?
+- Is the 28-day baseline pooled across hours, or per hour of day / hour of week? Pooling hides seasonality; per-slot baselines leave few points per slot (4 per hour-of-week slot in 28 days). *(Agent finding 2026-12-17, to review: the scoring pools centre and scale across all hours; on production history, per-hour centring did not change alarm rates, see H20.)*
+- Are the sample count and history span persisted next to each score, or only the resulting baseline status? *(Agent check 2026-12-17: both are persisted, with the log median, MAD, residual scale and a floor flag.)*
+- How much history makes a baseline valid, per baseline type (same hour of week vs pooled or rolling)? Which flags and reason codes are stored? *(Agent check 2026-12-17: baseline status, floor flag and EWMA status today; the v2 draft adds series class, coverage, a filled-hour flag and a persistent signal. The 100-point / 14-day threshold is still unvalidated.)*
 - Where does each job's expected cadence come from for the crude "produced something" rule (lookup table, inferred maximum gap, exclusion)? Does "produced" mean a completed batch or non-zero input?
 - What key does the threshold lookup table use, and does it survive job renames?
 - *(Answered 2026-11-17: statistics persisted to Delta; a separate alerting job collects all breaches and fails once with a summary.)* How is a breach signalled? *(Planned 2026-11-17: a staleness check on the latest statistics evaluation in the alerting job.)* What tells us the statistics are still being evaluated? Open: the allowed age.
 - What firing rate in shadow alerts is good enough to activate a rule?
 - Which known examples (past incidents, induced failures on QA) should each rule be checked against before activation (H19)?
-- *(Parked 2026-12-05.)* Are the current modified z-score and EWMA reliable enough to track changes in processing duration and input volume? Pooled vs per-slot centre and scale; CUSUM as an alternative to EWMA.
+- *(Parked 2026-12-05.)* Are the current modified z-score and EWMA reliable enough to track changes in processing duration and input volume? Pooled vs per-slot centre and scale; CUSUM as an alternative to EWMA. *(Agent finding 2026-12-17, to review: v1 is not reliable enough to alert on; the v2 draft adds CUSUM next to EWMA, see 2026-12-17.)*
+- *(Added 2026-12-17.)* Where does the expected-series list come from for series silent longer than the v2 coverage window (7 days)?
+- *(Added 2026-12-17.)* Should per-batch duration scoring be retired in favour of the hourly p95?
+- *(Added 2026-12-17.)* Which v2 parameters (scale floors, 2-of-3 persistence, EWMA limit, CUSUM k and h) need calibration, and after how many weeks of shadow data?
 
 **Release and stakeholders (2026-11-18)**
 
@@ -261,6 +295,6 @@ Not yet.
 ## Connections
 
 - `cases/unified-data-observability-and-lineage.md`: the telemetry this case monitors; end-to-end freshness mechanism, ledger, lineage limits, and the slow population that will meet the first freshness rules.
-- `labs/hourly-volume-detectors/`: synthetic comparison of robust z, EWMA and CUSUM; its hypotheses are this case's baseline questions.
+- `labs/hourly-volume-detectors/`: synthetic comparison of robust z, EWMA and CUSUM; its hypotheses are this case's baseline questions. First compared with production history on 2026-12-17 (agent, see log; H20, H21).
 - `cases/databricks-cost-intelligence-loop.md`: the planned dashboard joins these metrics with cost and cluster metrics from system tables.
 - `cases/databricks-comment-metadata-ownership.md`: business owns expectations; engineering owns the mechanism.
